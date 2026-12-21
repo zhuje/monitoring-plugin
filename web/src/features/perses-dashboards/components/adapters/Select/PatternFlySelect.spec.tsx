@@ -41,14 +41,114 @@ describe('PatternFlySelect', () => {
     expect(screen.getByTestId('default-select')).toBeTruthy();
   });
 
-  it('preserves multi-select and loading modes', () => {
+  it('keeps PatternFly selection state across loading transitions', () => {
     const { rerender } = render(
-      <PatternFlySelect label="Job" items={items} multiple value={['prometheus']} />,
+      <PatternFlySelect label="Job" items={items} defaultValue="prometheus" searchable />,
     );
-    expect(screen.getByTestId('default-select')).toBeTruthy();
-    rerender(<PatternFlySelect label="Job" items={items} loading />);
+    const input = screen.getByRole('combobox', { name: 'Job' });
+    rerender(<PatternFlySelect label="Job" items={[]} loading searchable />);
+    expect(screen.getByRole('combobox', { name: 'Job' })).toBe(input);
+    expect(input.getAttribute('aria-busy')).toBe('true');
+    expect((input as HTMLInputElement).value).toBe('Prometheus');
+    rerender(<PatternFlySelect label="Job" items={items} searchable />);
+    expect((input as HTMLInputElement).value).toBe('Prometheus');
+    expect(screen.queryByTestId('default-select')).toBeNull();
+  });
+
+  it('preserves virtualization on the default Select', () => {
+    render(<PatternFlySelect label="Job" items={items} searchable virtualized />);
     expect(screen.getByTestId('default-select')).toBeTruthy();
     expect(defaultComponents.Select).toHaveBeenCalled();
+  });
+
+  it.each([true, false])('honors controlled initial open=%s over defaultOpen', (open) => {
+    render(
+      <PatternFlySelect
+        label="Job"
+        items={items}
+        searchable
+        open={open}
+        defaultOpen
+        defaultValue="prometheus"
+        defaultInputValue="missing"
+      />,
+    );
+    const input = screen.getByRole('combobox', { name: 'Job' }) as HTMLInputElement;
+    expect(input.value).toBe(open ? 'missing' : 'Prometheus');
+    if (open) expect(screen.getByText('No results')).toBeTruthy();
+    else expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('drops the active descendant when the option becomes disabled or disappears', () => {
+    const onValueChange = vi.fn();
+    const { rerender } = render(
+      <PatternFlySelect
+        label="Job"
+        items={items}
+        searchable
+        defaultOpen
+        onValueChange={onValueChange}
+      />,
+    );
+    const input = screen.getByRole('combobox', { name: 'Job' });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(input.getAttribute('aria-activedescendant')).toBeTruthy();
+    rerender(
+      <PatternFlySelect
+        label="Job"
+        items={[{ ...items[0], disabled: true }]}
+        searchable
+        defaultOpen
+        onValueChange={onValueChange}
+      />,
+    );
+    expect(input.getAttribute('aria-activedescendant')).toBeNull();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onValueChange).not.toHaveBeenCalled();
+    rerender(
+      <PatternFlySelect
+        label="Job"
+        items={[]}
+        searchable
+        defaultOpen
+        onValueChange={onValueChange}
+      />,
+    );
+    expect(input.getAttribute('aria-activedescendant')).toBeNull();
+  });
+
+  it('leaves IME composition keys and caller-prevented keys alone', () => {
+    const onValueChange = vi.fn();
+    const onKeyDown = vi.fn();
+    const { rerender } = render(
+      <PatternFlySelect
+        label="Job"
+        items={items}
+        searchable
+        defaultOpen
+        onValueChange={onValueChange}
+        onKeyDown={onKeyDown}
+      />,
+    );
+    const input = screen.getByRole('combobox', { name: 'Job' });
+    fireEvent.keyDown(input, { key: 'ArrowDown', isComposing: true });
+    expect(input.getAttribute('aria-activedescendant')).toBeNull();
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(onKeyDown).toHaveBeenCalledTimes(3);
+    rerender(
+      <PatternFlySelect
+        label="Job"
+        items={items}
+        searchable
+        defaultOpen
+        onValueChange={onValueChange}
+        onKeyDown={(event) => event.preventDefault()}
+      />,
+    );
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onValueChange).not.toHaveBeenCalled();
   });
 
   describe('prop combinations', () => {
